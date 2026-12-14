@@ -2,7 +2,7 @@
 
 Reusable GitHub Actions workflows for the OSS projects under [@scottoffen](https://github.com/scottoffen). The workflows are grouped by ecosystem: .NET, Docusaurus, PHP, and WordPress, plus a group for general repository hygiene.
 
-This repository is public because GitHub requires a personal-account reusable workflow to be public if any caller repo is public. Public visibility does not expose secrets. Secrets are referenced from the calling repo's settings, not from this one.
+GitHub requires a personal-account reusable workflow to be public if any caller repo is public, so this repository is public. Public visibility does not expose secrets. Secrets are referenced from the calling repo's settings, not from this one.
 
 ## Contents
 
@@ -36,7 +36,7 @@ This repository is public because GitHub requires a personal-account reusable wo
 | Category | Name | File | Purpose |
 |---|---|---|---|
 | .NET | [Build and Publish](#build-and-publish) | `.github/workflows/dotnet-build-and-publish.yml` | Restore, build (which also packs), test, and optionally push to GitHub Packages and/or NuGet.org. Tags and creates a GitHub Release on a successful NuGet push. |
-| .NET | [Cleanup Packages](#cleanup-packages) | `.github/workflows/dotnet-cleanup-packages.yml` | Delete prerelease versions from GitHub Packages, either all of them or those older than N days. Never touches release versions. |
+| .NET | [Cleanup Packages](#cleanup-packages) | `.github/workflows/dotnet-cleanup-packages.yml` | Delete prerelease versions from GitHub Packages, either all of them or those older than N days. Does not delete release versions. |
 | Docusaurus | [Docusaurus Deploy](#docusaurus-deploy) | `.github/workflows/docusaurus-deploy-pages.yml` | Build a Docusaurus site and deploy it to GitHub Pages. |
 | PHP | [PHP Tests](#php-tests) | `.github/workflows/php-tests.yml` | Run a PHP package's tests with Composer on a matrix of PHP versions. |
 | PHP | [PHP Release](#php-release) | `.github/workflows/php-release.yml` | Check the version, run the PHP tests on the exact commit, then create the tag and the GitHub Release for a package published on Packagist. |
@@ -75,10 +75,10 @@ Callers track `main`, so a change merged to this repository applies to every con
 
 A reusable workflow cannot define everything about how it runs. The caller is responsible for the following:
 
-- **Triggers.** A reusable workflow has no triggers of its own. The caller defines the events, schedules, and `workflow_dispatch` form fields, and passes the values in as inputs.
-- **Concurrency.** The caller sets `concurrency` for the workflows where it matters. The exception is the Docusaurus deploy, where the Pages deployment model fixes it. See [Docusaurus Deploy](#docusaurus-deploy).
-- **Permissions.** A reusable workflow cannot grant itself more access than the job that calls it. Where a workflow needs specific permissions, the example caller grants them.
-- **Secrets.** Secrets are passed from the caller. The .NET examples use `secrets: inherit`.
+- The caller defines the triggers. A reusable workflow has no triggers of its own, so the caller defines the events, schedules, and `workflow_dispatch` form fields, and passes the values in as inputs.
+- The caller sets the concurrency. The Pages deployment model fixes `concurrency` for the Docusaurus deploy, so the caller sets it for every other workflow where it matters. See [Docusaurus Deploy](#docusaurus-deploy).
+- The caller grants the permissions. A reusable workflow cannot grant itself more access than the job that calls it, so where a workflow requires specific permissions, the example caller grants them.
+- The caller passes the secrets. The .NET examples use `secrets: inherit`.
 
 ### Required Status Checks
 
@@ -86,9 +86,9 @@ A required status check is a check that must pass before a pull request can be m
 
 When a workflow runs on a pull request, GitHub lists every job as a check named in the form `<caller job key> / <job name>`. The first part is the key of the job in the caller's workflow file. The second part is the `name` of the job inside the reusable workflow. For example, the `tests` job in a PHP package's caller runs the PHP tests workflow, and it produces checks named `tests / PHP 8.1`, `tests / PHP 8.2`, and so on. A branch protection rule must use these full names.
 
-Renaming the key of the caller's job changes the names of its checks. The rule then waits for a name that never appears, and pull requests cannot be merged until the rule is updated.
+Renaming the key of the caller's job changes the names of its checks. The rule then requires a check name that never appears, so pull requests cannot be merged until the rule is updated.
 
-A workflow trigger can include a path filter, such as running only when files under `src/` change. When a pull request does not touch those paths, the workflow does not run, so its checks never appear. If one of those checks is required, GitHub waits for it indefinitely, and the pull request cannot be merged. For this reason, the callers for the build and test workflows have no path filter, and their checks run on every pull request. The .NET build workflow still avoids unnecessary builds by deciding inside the workflow whether to do the work. See [Preflight and Branch Protection](#preflight-and-branch-protection).
+A workflow trigger can include a path filter, such as running only when files under `src/` change. When a pull request does not touch those paths, the workflow does not run, so its checks never appear. If one of those checks is required, it stays pending indefinitely, and the pull request cannot be merged. For this reason, the callers for the build and test workflows have no path filter, and their checks run on every pull request. The .NET build workflow still avoids unnecessary builds by deciding inside the workflow whether to do the work. See [Preflight and Branch Protection](#preflight-and-branch-protection).
 
 ---
 
@@ -116,20 +116,20 @@ Restores, builds, and tests a solution. Packages are generated by the build, as 
 | `push-nuget` | boolean | `false` | Push to NuGet.org. On a successful push, creates a git tag and a GitHub Release. |
 | `environment` | string | `''` | Name of the GitHub environment that the build job runs in, such as `nuget-org`. The job reads `NUGET_API_KEY` from the secrets stored in that environment. Any protection rules configured on the environment also apply. For example, if the environment requires reviewers, the run waits for approval in the Actions UI before the job starts. Leave empty to run without an environment, in which case the key is read from the repository secrets. See [.NET Secrets](#net-secrets). |
 | `verify-format` | boolean | `false` | Run `dotnet format --verify-no-changes` as a gate before build. Opt-in: enabling it on a codebase that has never been formatted fails every PR until `dotnet format` is run locally and the result committed. |
-| `upload-coverage` | boolean | `false` | Collect coverage during `dotnet test` and upload to Codecov. Requires a one-time Codecov signup for the consuming repo. Public repos can upload tokenless. Private repos need `CODECOV_TOKEN` set. |
+| `upload-coverage` | boolean | `false` | Collect coverage during `dotnet test` and upload to Codecov. Requires a one-time Codecov signup for the consuming repo. Public repos can upload tokenless. Private repos require `CODECOV_TOKEN`. |
 
 #### Requirements in the Consuming Repo
 
-The workflow assumes a layout that matches the OSS .NET conventions in use across these projects. The consuming repo must meet the following requirements:
+The consuming repo must meet the following requirements:
 
-- **A solution file.** The solution file exists somewhere under the repo, at the path given by the `solution-path` input.
-- **Package generation on build.** Because the workflow does not run `dotnet pack`, each project that produces a package must set `GeneratePackageOnBuild` to `true`, either in the project file or in a `Directory.Build.props` file. A project without this setting produces no package, so the push steps have nothing to publish for it.
-- **Nerdbank.GitVersioning.** [Nerdbank.GitVersioning](https://github.com/dotnet/Nerdbank.GitVersioning) is set up so that package versions are computed during the build. This means that the projects that produce packages reference the Nerdbank.GitVersioning package, either in each project file or in a `Directory.Build.props` file, and that a `version.json` file exists in the repo. When the workflow tags a release, it runs `nbgv get-version` from the directory given by the `artifacts-search-root` input. That command looks for `version.json` in that directory and in each directory above it, so the file can live at the solution root, in the source directory, or anywhere in between.
-- **An optional test discriminator.** A discriminator is needed only when some tests should be excluded from the CI run. The default `test-filter` is `Category!=Integration`. Leave `test-filter` empty to run all tests.
+- The repo must have a solution file at the path given by the `solution-path` input.
+- Each project that produces a package must set `GeneratePackageOnBuild` to `true`, either in the project file or in a `Directory.Build.props` file. The workflow does not run `dotnet pack`, so a project without this setting produces no package. When `push-github` or `push-nuget` is true and no package is found, the Stage packages step fails.
+- [Nerdbank.GitVersioning](https://github.com/dotnet/Nerdbank.GitVersioning) must be set up so that package versions are computed during the build. The projects that produce packages must reference the Nerdbank.GitVersioning package, either in each project file or in a `Directory.Build.props` file, and a `version.json` file must exist in the repo. When the workflow tags a release, it runs `nbgv get-version` from the directory given by the `artifacts-search-root` input. That command looks for `version.json` in that directory and in each directory above it, so the file can live at the solution root, in the source directory, or anywhere in between.
+- A test discriminator is optional and is required only when some tests should be excluded from the CI run. The default `test-filter` is `Category!=Integration`. Leave `test-filter` empty to run all tests.
 
 #### Preflight and Branch Protection
 
-Branch protection on `main` requires a `build` status check. The build workflow has no path filter on its trigger, so it runs on every PR, which satisfies branch protection. Inside the workflow, a preflight job decides whether the build job actually runs. When the preflight says no, the build job is skipped, and a skipped job reports as success to branch protection. This allows documentation-only PRs to pass without rebuilding.
+Branch protection on `main` requires a `build` status check. The build workflow has no path filter on its trigger, so it runs on every PR, which satisfies branch protection. Inside the workflow, a preflight job decides whether the build job actually runs. When the preflight reports that the build should not run, the build job is skipped, and a skipped job reports as success to branch protection. This allows documentation-only PRs to pass without rebuilding.
 
 The following two details apply:
 
@@ -160,7 +160,7 @@ The .NET workflows use the secrets below. `GITHUB_TOKEN` is provisioned automati
 |---|---|---|
 | `GITHUB_TOKEN` | GitHub Packages push, tagging, releases | None. Auto-provisioned by Actions on every run. |
 | `NUGET_API_KEY` | NuGet.org push | Set per repo. Only required when `push-nuget: true`. |
-| `PACKAGES_DELETE_TOKEN` | Cleanup Packages | Set per repo. A PAT with the `delete:packages` scope. The default `GITHUB_TOKEN` cannot delete user-scoped package versions, which is why a PAT is needed. |
+| `PACKAGES_DELETE_TOKEN` | Cleanup Packages | Set per repo. The default `GITHUB_TOKEN` cannot delete user-scoped package versions, so this must be a PAT with the `delete:packages` scope. |
 | `CODECOV_TOKEN` | Coverage upload | Optional for public repos, since Codecov accepts tokenless uploads, but recommended to avoid rate limits. Required for private repos. Only relevant when `upload-coverage: true`. |
 
 The example callers use `secrets: inherit`, which forwards every secret defined on the calling repo. An explicit `secrets:` block scopes the forwarded secrets more tightly.
@@ -169,15 +169,15 @@ The example callers use `secrets: inherit`, which forwards every secret defined 
 
 On a personal GitHub account, two storage locations are available for Actions secrets: **repository secrets** and **environment secrets**. There is no account-level shared store for Actions. That is an organization feature. Each consuming repo needs its own copy of each secret either way.
 
-Repository secrets are the default for a solo maintainer. Environment secrets add gates designed for teams, such as approval reviewers, branch restrictions, and wait timers, which provides the single maintainer no value, at the cost of additional friction on every publish. The team approach is documented below for repos where more than one person can trigger publishes.
+Environment secrets add gates designed for teams, such as approval reviewers, branch restrictions, and wait timers. A single maintainer gains nothing from those gates, and each publish takes extra steps, so repository secrets are the default for a solo maintainer. The team approach is documented below for repos where more than one person can trigger publishes.
 
 #### Repository Secrets
 
 Add the secrets to each consuming repo with the following steps:
 
 1. Open the repo on GitHub and go to **Settings → Secrets and variables → Actions**.
-2. Select **New repository secret**.
-3. Enter the secret name (`NUGET_API_KEY` or `PACKAGES_DELETE_TOKEN`) and its value, then select **Add secret**.
+2. Click **New repository secret**.
+3. Enter the secret name (`NUGET_API_KEY` or `PACKAGES_DELETE_TOKEN`) and its value, then click **Add secret**.
 4. Repeat for each secret the repo needs.
 
 > [!NOTE]
@@ -192,8 +192,8 @@ Add the secrets to each consuming repo with the following steps:
 
 When more than one person can trigger publishes, environment-scoped secrets add approval and branch restrictions. The following two environments are useful:
 
-- **`nuget-org`** wraps `NUGET_API_KEY`. It protects against accidental or malicious pushes to NuGet.org, which are reputationally hard to recover from.
-- **`package-cleanup`** wraps `PACKAGES_DELETE_TOKEN`. It protects against accidental destruction of prerelease history.
+- The `nuget-org` environment wraps `NUGET_API_KEY`. It protects against accidental or malicious pushes to NuGet.org, which are reputationally hard to recover from.
+- The `package-cleanup` environment wraps `PACKAGES_DELETE_TOKEN`. It protects against accidental destruction of prerelease history.
 
 Setup for each repo consists of the following steps:
 
@@ -224,18 +224,18 @@ jobs:
 
 When the job is ready to start, GitHub pauses the run and waits for a reviewer to approve it in the Actions UI. The environment applies to the whole job, so approval is required before any step runs, including the build and the tests. After approval, the secret is injected and the job runs.
 
-Leave `environment:` unset on the PR build caller. PR builds do not push to NuGet and do not need a gate.
+Leave `environment:` unset on the PR build caller. PR builds do not push to NuGet, so they do not require a gate.
 
 #### Environment Secret Limits
 
-Environment secrets have the following limits, which the GitHub documentation does not make obvious:
+Environment secrets have the following limits:
 
 - They are not encrypted differently from repository secrets.
 - They are not shared across repos. Each repo still needs its own copy.
 - They are not invisible to the workflow once the gate passes. After approval, the secret is a normal environment variable.
 - They do not protect against a malicious workflow change merged to `main`. Once a malicious workflow is on the allowed branch, an environment gate only delays it until someone approves.
 
-The protection is real but narrow. It blocks workflow runs on unapproved branches, and runs triggered by unapproved users, from using the secret at all. It also creates a deliberate moment to notice something wrong before the push happens.
+An environment gate blocks workflow runs on unapproved branches, and runs triggered by unapproved users, from using the secret at all. It also creates a deliberate moment to notice something wrong before the push happens.
 
 ### .NET Setup
 
@@ -268,7 +268,7 @@ Open each copied workflow and update the project-specific values. Most edits are
 
 Add `NUGET_API_KEY` and `PACKAGES_DELETE_TOKEN` as repository secrets. The steps, including the CLI commands, are described under [Repository Secrets](#repository-secrets).
 
-`GITHUB_TOKEN` is auto-provisioned and needs no setup. See [.NET Secrets](#net-secrets) for environment-scoped alternatives.
+`GITHUB_TOKEN` is provisioned automatically, so it requires no setup. See [.NET Secrets](#net-secrets) for environment-scoped alternatives.
 
 #### 4. Commit and Push
 
@@ -337,15 +337,15 @@ Builds a Docusaurus site and deploys it to GitHub Pages. The workflow deploys on
 | `install-command` | string | `npm ci` | Command to install dependencies. Override for Yarn or pnpm. |
 | `build-command` | string | `npm run build` | Command to build the site. |
 
-#### Why Concurrency and Permissions Are Not Inputs
+#### Fixed Concurrency and Permissions
 
 The Pages deployment model fixes the following values:
 
-- The `concurrency: pages` group is required to serialize Pages deploys within a repo. GitHub Pages accepts only one in-progress deployment at a time, so the workflow's concurrency setting matches that constraint.
-- `pages: write` and `id-token: write` are exactly what `actions/deploy-pages` requires, the latter for OIDC. `contents: read` is needed for checkout.
+- GitHub Pages accepts only one in-progress deployment at a time, so the `concurrency: pages` group is required to serialize Pages deploys within a repo.
+- `pages: write` and `id-token: write` are exactly what `actions/deploy-pages` requires, the latter for OIDC. `contents: read` is required for checkout.
 - The `environment: github-pages` name is mandatory. `actions/deploy-pages` rejects any other name.
 
-Treating any of these as inputs would invite misconfiguration without enabling any real flexibility.
+Making any of these an input would allow a misconfiguration and add no flexibility.
 
 #### Setup
 
@@ -354,7 +354,7 @@ Treating any of these as inputs would invite misconfiguration without enabling a
 3. Push to `main` and confirm the deploy succeeds.
 
 > [!IMPORTANT]
-> GitHub Pages must be set up to deploy from GitHub Actions before the first deploy runs. This is a one-time step for each repo, and the workflow does not change this setting. In the repo, go to **Settings → Pages** and set **Source** to **GitHub Actions**. Without it, the first deploy fails with an error that does not clearly point at the source setting.
+> GitHub Pages must be set up to deploy from GitHub Actions before the first deploy runs. This is a one-time step for each repo, and the workflow does not change this setting. In the repo, go to **Settings → Pages** and set **Source** to **GitHub Actions**.
 
 The first deploy creates a `github-pages` environment automatically. It does not need to be created manually, and it appears under **Settings → Environments** after the first successful run.
 
@@ -385,12 +385,12 @@ Each version in `php-versions` gets its own job, named `PHP <version>`. Every jo
 3. The job runs `composer install --no-interaction --no-progress --prefer-dist`.
 4. The job runs the test command.
 
-`fail-fast` is off, so one failing PHP version does not hide the results for the others. The job needs only `contents: read`.
+`fail-fast` is off, so one failing PHP version does not hide the results for the others. The job requires only `contents: read`.
 
 #### Requirements
 
-- **A test command.** By default this is a `test` script in `composer.json`. Set `test-command` if the repo uses something else.
-- **No lock file required.** Without a committed `composer.lock`, every run installs the newest dependencies `composer.json` allows, which is what users of the library get.
+- A test command is required. By default this is a `test` script in `composer.json`. Set `test-command` if the repo uses something else.
+- A `composer.lock` file is not required. Without a committed `composer.lock`, every run installs the newest dependencies that `composer.json` allows, which is what users of the library get.
 
 #### Setup
 
@@ -418,15 +418,15 @@ Releases a PHP package that is published on Packagist. The workflow is run by ha
 
 The following three jobs run in order:
 
-1. **Check the version.** The run must be on the default branch. The version has its whitespace and leading `v` removed, then must be three numbers with an optional suffix. The tag must not already exist. A stable version lower than the latest stable tag produces a warning only, since that is normal for a backport. The job then verifies that `composer.json` has no `version` key and passes `composer validate --strict`.
-2. **Tests.** Calls [PHP Tests](#php-tests) on the same commit.
-3. **Create the release.** Skipped on a dry run. Creates the `v<version>` tag at that commit and a GitHub Release with generated notes, marked as a pre-release when the version has a suffix. The release link is written to the job summary.
+1. The first job checks the version. The run must be on the default branch. The version has its whitespace and leading `v` removed, then must be three numbers with an optional suffix. The tag must not already exist. A stable version lower than the latest stable tag produces a warning only, since that is normal for a backport. The job then verifies that `composer.json` has no `version` key and passes `composer validate --strict`.
+2. The second job calls [PHP Tests](#php-tests) on the same commit.
+3. The third job creates the release, and is skipped on a dry run. It creates the `v<version>` tag at that commit and a GitHub Release with generated notes, marked as a pre-release when the version has a suffix. The release link is written to the job summary.
 
 #### Requirements
 
-- **A public repository and a Packagist package with a working webhook.** Packagist only lists public repositories, and it watches the repo for new tags. If a new version does not appear on the package page after a couple of minutes, use the Update button there. See [PACKAGIST.md](PACKAGIST.md) for the one-time setup.
-- **No `version` key in `composer.json`.** Packagist takes versions from Git tags, and the check fails the run if it finds one.
-- **A test command.** The same requirement as [PHP Tests](#php-tests).
+- The repository must be public, and the Packagist package must have a working webhook. Packagist only lists public repositories, and the webhook notifies it of new tags. If a new version does not appear on the package page after a couple of minutes, use the Update button there. See [PACKAGIST.md](PACKAGIST.md) for the one-time setup.
+- The `composer.json` file must not have a `version` key. Packagist takes versions from Git tags, and the check fails the run if it finds one.
+- A test command is required, as described for [PHP Tests](#php-tests).
 
 #### Setup
 
@@ -444,7 +444,7 @@ All packages in a repo are released together with one version. A repo with one t
 
 ### WordPress Packaging Script
 
-The script `scripts/wordpress-package.ps1` packages every WordPress theme and plugin under `src/` into an installable zip. It uses .NET, plus Composer for a package that has a `composer.json`, and it runs the same on Windows PowerShell 5.1, PowerShell 7 on Windows, and PowerShell 7 on Linux or macOS. Repository owners run it locally to build the same zips that CI produces, and the [WordPress Release](#wordpress-release) and [WordPress Validate](#wordpress-validate) workflows call it.
+The `scripts/wordpress-package.ps1` script packages every WordPress theme and plugin under `src/` into an installable zip. It uses .NET, plus Composer for a package that has a `composer.json`, and it runs the same on Windows PowerShell 5.1, PowerShell 7 on Windows, and PowerShell 7 on Linux or macOS. Repository owners run it locally to build the same zips that CI produces, and the [WordPress Release](#wordpress-release) and [WordPress Validate](#wordpress-validate) workflows call it.
 
 The script is kept in each consuming repo, so the same file runs locally and in CI. The cost is one copy of the script per repo, and the copies can drift apart. The copy in this repository's `scripts/` folder is the template to start from.
 
