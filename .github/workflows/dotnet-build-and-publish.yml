@@ -15,10 +15,14 @@
 #                   ubuntu-latest; callers can pass windows-latest,
 #                   macos-latest, or a self-hosted label instead.
 #
-# The preflight is a separate job so that, when it decides not to build,
-# the build job is skipped rather than running and short-circuiting. A
-# skipped job is reported as success to branch protection, which is what
-# keeps doc-only PRs from blocking merges.
+# Packages are produced by the build, not by a separate dotnet pack step.
+# Every project that produces a package must set GeneratePackageOnBuild to
+# true, or the push steps will have nothing to publish.
+#
+# When the preflight decides not to build, the build job is skipped instead
+# of running and short-circuiting, so the preflight is a separate job.
+# Branch protection treats a skipped job as a success, which keeps doc-only
+# PRs from blocking merges.
 name: .NET Build and Publish (reusable)
 
 on:
@@ -191,9 +195,10 @@ jobs:
       - name: Display installed SDKs
         run: dotnet --list-sdks
 
-      # Cache the NuGet HTTP cache. Keyed on the hash of every project file
-      # and the Directory.Build.props so a dependency change invalidates the
-      # cache, with a fallback to the most recent compatible cache on miss.
+      # Cache the NuGet global packages folder. The key is the hash of every
+      # project file and Directory.Build.props, so a dependency change
+      # invalidates the cache. On a miss, the most recent compatible cache is
+      # restored.
       - name: Cache NuGet packages
         uses: actions/cache@v6
         with:
@@ -213,19 +218,19 @@ jobs:
         if: inputs.verify-format
         run: dotnet format "${{ inputs.solution-path }}" --verify-no-changes --no-restore
 
-      # Release configuration so what we test matches what we ship.
-      # dotnet pack builds the solution first and then produces the .nupkg
-      # and .snupkg files for every packable project, so no separate
-      # dotnet build step is needed. The test step below reuses these build
-      # outputs through --no-build.
+      # The build uses the Release configuration, so the code that is tested
+      # is the code that is packed. Because every packable project sets
+      # GeneratePackageOnBuild to true, this step also produces the .nupkg and
+      # .snupkg files, and there is no separate dotnet pack step. The test
+      # step below reuses the build output through --no-build.
       - name: Build and pack (Release)
-        run: dotnet pack "${{ inputs.solution-path }}" --no-restore --configuration Release
+        run: dotnet build "${{ inputs.solution-path }}" --no-restore --configuration Release
 
-      # The dotnet test arguments are assembled in a bash array so that the
-      # optional pieces are added as discrete, correctly quoted arguments.
-      # The coverage collector in particular contains a space, so it has to
-      # arrive as a single argument; passing it through an unquoted variable
-      # would word-split it into broken fragments.
+      # The coverage collector contains a space, so it must be passed as a
+      # single argument. An unquoted variable would word-split it into broken
+      # fragments, so the dotnet test arguments are assembled in a bash array,
+      # which adds each optional piece as a discrete, correctly quoted
+      # argument.
       - name: Test
         env:
           TEST_FILTER: ${{ inputs.test-filter }}
@@ -236,17 +241,18 @@ jobs:
             args+=(--filter "$TEST_FILTER")
           fi
           if [ "$UPLOAD_COVERAGE" = "true" ]; then
-            # --collect:"XPlat Code Coverage" enables the Coverlet collector
-            # bundled with modern test SDKs. Output goes to the TestResults
-            # directory per-project as coverage.cobertura.xml.
+            # --collect:"XPlat Code Coverage" enables the Coverlet collector,
+            # which requires the coverlet.collector package in the test
+            # project. Each test project writes coverage.cobertura.xml to a
+            # subfolder of its own TestResults directory.
             args+=(--collect:"XPlat Code Coverage")
           fi
           dotnet test "${{ inputs.solution-path }}" "${args[@]}"
 
       # Upload coverage to Codecov. The action discovers cobertura.xml
       # files automatically under TestResults/. fail_ci_if_error: false
-      # is deliberate: a Codecov outage or upload failure should not
-      # fail the build, since the package artifacts are still valid.
+      # is deliberate. The package artifacts are still valid after a Codecov
+      # outage or a failed upload, so neither should fail the build.
       - name: Upload coverage to Codecov
         if: inputs.upload-coverage
         uses: codecov/codecov-action@v7
@@ -256,28 +262,39 @@ jobs:
 
       # Collect every .nupkg and .snupkg produced anywhere under the search
       # root into a single artifacts directory for the push steps.
+      #
+      # When a push is requested, if no package was found, the step fails.
+      # The most likely cause is a packable project that does not set
+      # GeneratePackageOnBuild to true.
       - name: Stage packages
         env:
           SEARCH_ROOT: ${{ inputs.artifacts-search-root }}
+          PUSH_GITHUB: ${{ inputs.push-github }}
+          PUSH_NUGET: ${{ inputs.push-nuget }}
         run: |
           mkdir -p artifacts
           find "$SEARCH_ROOT" -type f \( -name '*.nupkg' -o -name '*.snupkg' \) \
             -path '*/bin/Release/*' -exec cp {} artifacts/ \;
           ls -la artifacts/
+          if [ "$PUSH_GITHUB" = "true" ] || [ "$PUSH_NUGET" = "true" ]; then
+            if [ -z "$(ls -A artifacts/)" ]; then
+              echo "::error::A push was requested, but no .nupkg or .snupkg files were found under '$SEARCH_ROOT'. Check that each package-producing project sets GeneratePackageOnBuild to true."
+              exit 1
+            fi
+          fi
 
       # Push to GitHub Packages. --skip-duplicate makes manual re-runs
       # idempotent: re-triggering on the same commit will not fail when the
       # same version already exists in the registry.
       #
-      # Files are expanded by bash and pushed one at a time, rather than
-      # handing dotnet nuget push a quoted glob like 'artifacts/*.nupkg' to
-      # resolve internally. On Windows runners (Git Bash invoking a native
-      # dotnet.exe), that internal glob resolution has been observed to
-      # fail with "File does not exist" even though the files are present,
-      # confirmed immediately beforehand by the Stage packages step's own
-      # ls. Expanding here sidesteps that entirely, since it's the same
-      # glob mechanism find already used successfully above. nullglob makes
-      # a non-matching pattern contribute zero iterations instead of
+      # Bash expands the file list, and each file is pushed one at a time,
+      # instead of passing dotnet nuget push a quoted glob like
+      # 'artifacts/*.nupkg' to resolve itself. On Windows runners (Git Bash
+      # invoking a native dotnet.exe), that internal glob resolution has been
+      # observed to fail with "File does not exist" even though the files are
+      # present, as the ls in the Stage packages step confirmed. Because bash
+      # expands the glob, dotnet never has to resolve it. nullglob makes a
+      # pattern with no matches contribute zero iterations, instead of
       # leaving the literal, unexpanded pattern behind.
       - name: Push to GitHub Packages
         if: inputs.push-github
@@ -290,10 +307,9 @@ jobs:
             dotnet nuget push "$f" --source "$GITHUB_PACKAGES_URL" --api-key "$GH_PACKAGES_TOKEN" --skip-duplicate
           done
 
-      # Push to NuGet.org. No --skip-duplicate: NuGet rejects republishes of
-      # the same version anyway, and we want the failure to be loud.
-      # Same per-file expansion as the GitHub Packages push above, and for
-      # the same reason.
+      # Push to NuGet.org. --skip-duplicate makes manual re-runs idempotent,
+      # as it does in the GitHub Packages push above. The files are expanded
+      # and pushed one at a time for the same reason as in that step.
       - name: Push to NuGet.org
         id: nuget-push
         if: inputs.push-nuget
@@ -310,9 +326,9 @@ jobs:
             dotnet nuget push "$f" --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --skip-duplicate
           done
 
-      # Tag and release only when NuGet accepted the package. These steps
-      # represent "this commit is on NuGet.org" and doing them on a failed
-      # push would misrepresent reality. outcome == 'success' is stricter
+      # These steps record that this commit is on NuGet.org, so they run only
+      # when NuGet accepted the package. A tag and release for a version that
+      # was not pushed would be incorrect. outcome == 'success' is stricter
       # than != 'failure' (it also excludes 'skipped' and 'cancelled').
       - name: Get NuGet package version
         if: steps.nuget-push.outcome == 'success'

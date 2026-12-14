@@ -11,7 +11,7 @@
 #            the run summary and on the environments page.
 #
 # Consuming repos must set Settings -> Pages -> Source to "GitHub Actions"
-# once. Without that, deploy-pages fails with a not-very-helpful error.
+# once, before the first deploy.
 name: Docusaurus Deploy to GitHub Pages (reusable)
 
 on:
