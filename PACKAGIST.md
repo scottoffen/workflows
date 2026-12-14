@@ -23,11 +23,11 @@ This document covers the one-time setup for a new package, how to confirm that a
 
 ## Requirements
 
-A package needs the following before it can be submitted:
+Before a package can be submitted, it must meet the following requirements:
 
-- **A public repository.** See the note above. If the repository is currently private, change it in the repo under **Settings → General → Danger Zone → Change repository visibility**.
-- **A Packagist account.** The next section describes how to create one.
-- **A `composer.json` file at the repository root.** The file must have a `name` in the form `vendor/package`. It must not have a `version` key, because Packagist takes versions from git tags, and the [PHP Release](README.md#php-release) workflow fails when it finds one.
+- The repository must be public. See the note above. If the repository is currently private, change it in the repo under **Settings → General → Danger Zone → Change repository visibility**.
+- You must have a Packagist account. The next section describes how to create one.
+- The repository root must contain a `composer.json` file with a `name` in the form `vendor/package`. Packagist takes versions from git tags, so the file must not have a `version` key, and the [PHP Release](README.md#php-release) workflow fails when it finds one.
 
 Run `composer validate --strict` before submitting. The release workflow runs the same check.
 
@@ -37,17 +37,17 @@ Run `composer validate --strict` before submitting. The release workflow runs th
 
 ### Create the Account
 
-Log in with GitHub, which lets Packagist configure the update webhook for every repository automatically. The steps are as follows:
+Log in with GitHub, which lets Packagist set up the update webhook automatically. The steps are as follows:
 
-1. Go to [packagist.org](https://packagist.org) and select **Log in**, then **Use GitHub**.
+1. Go to [packagist.org](https://packagist.org) and click **Log in**, then **Use GitHub**.
 2. Grant the permissions that GitHub requests.
 3. If the repository belongs to a GitHub organization instead of a personal account, make sure the [Packagist application](https://github.com/settings/connections/applications/a059f127e1c09c04aa5a) has access to that organization.
 
-An existing Packagist account that was created with an email address can be connected to GitHub from the profile page. If you are already logged in when you connect it, log out first and then log in through GitHub again, so that Packagist is granted the required permissions.
+An existing Packagist account that was created with an email address can be linked to GitHub from the profile page. Packagist must be granted the required permissions, so if you are already logged in when you link it, log out first and then log in through GitHub again.
 
 ### Choose the Package Name
 
-The package name is the `name` value in `composer.json`, and it has two parts joined by a slash, such as `vendor/package`. Choose it carefully, because it cannot be changed after the package is submitted.
+The package name is the `name` value in `composer.json`, and it has two parts joined by a slash, such as `vendor/package`. The name cannot be changed after the package is submitted, so choose it carefully.
 
 - The name must be unique on Packagist.
 - The vendor name is protected once a package has been published under it. Only maintainers of an existing package in that vendor can publish more packages under it.
@@ -74,16 +74,16 @@ When the account was created through GitHub, Packagist sets up the webhook on it
 If a package shows the warning, try the following in order:
 
 1. Check that the Packagist application has access to the GitHub account or organization that owns the repository.
-2. Go to [packagist.org/trigger-github-sync](https://packagist.org/trigger-github-sync/) to make Packagist try to set up the hooks on the account again.
+2. Go to [packagist.org/trigger-github-sync](https://packagist.org/trigger-github-sync/) to run the hook setup for the account again.
 3. If the warning remains, set up the [manual webhook](#manual-webhook).
 
-Archived repositories cannot be set up, because GitHub treats them as read-only.
+GitHub treats archived repositories as read-only, so they cannot be set up.
 
 ### Manual Webhook
 
 Use a manual webhook when you do not want to log in through GitHub or give Packagist permission to configure webhooks. The webhook is configured in the repo with the following steps:
 
-1. Go to **Settings → Webhooks** and select **Add webhook**.
+1. Go to **Settings → Webhooks** and click **Add webhook**.
 2. Set **Payload URL** to `https://packagist.org/api/github?username=<packagist-username>`.
 3. Set **Content type** to `application/json`.
 4. Set **Secret** to the API token shown on your [Packagist profile](https://packagist.org/profile/).
@@ -100,7 +100,7 @@ The PHP Release workflow creates the tag and the GitHub Release. Packagist is no
 
 The Packagist search index is rebuilt every five minutes, so a new version can show up on the package page before it shows up in search results.
 
-If the version does not appear, log in as a maintainer, open the package page, and select **Update**. This makes Packagist crawl the repository again immediately.
+If the version does not appear, log in as a maintainer, open the package page, and click **Update**. This makes Packagist crawl the repository again immediately.
 
 > [!NOTE]
 > An update can also be triggered from the command line. The API token is on the Packagist profile page.
@@ -115,8 +115,8 @@ If the version does not appear, log in as a maintainer, open the package page, a
 
 ## Troubleshooting
 
-- **The package cannot be submitted.** The repository is probably private. Make it public, and then submit it again.
-- **A new version does not appear.** The webhook may have failed or been delayed. Select **Update** on the package page. When a webhook is active, Packagist also crawls the package at least once a month in case a crawl failed, and a package without a webhook is crawled only once a week.
-- **The package page says it is not auto-updated.** The webhook is missing. Follow the steps under [Confirm Auto-Updates](#confirm-auto-updates), or set up the [manual webhook](#manual-webhook).
-- **A tag does not produce a version.** Tag names must look like `1.2.3` or `v1.2.3`, with an optional suffix such as `-RC1`, `-beta.1`, or `-alpha`. The PHP Release workflow creates tags in the `v<version>` form, so tags made by hand are the usual cause.
-- **The release workflow fails the version check.** The `composer.json` file has a `version` key. Remove it, because Packagist takes versions from git tags.
+- If the package cannot be submitted, the repository is probably private. Make it public, and then submit it again.
+- If a new version does not appear, the webhook may have failed or been delayed. Click **Update** on the package page. When a webhook is active, Packagist also crawls the package at least once a month in case a crawl failed, and a package without a webhook is crawled only once a week.
+- If the package page says it is not auto-updated, the webhook is missing. Follow the steps under [Confirm Auto-Updates](#confirm-auto-updates), or set up the [manual webhook](#manual-webhook).
+- If a tag does not produce a version, check the tag name. Tag names must look like `1.2.3` or `v1.2.3`, with an optional suffix such as `-RC1`, `-beta.1`, or `-alpha`. The PHP Release workflow creates tags in the `v<version>` form, so tags made by hand are the usual cause.
+- If the release workflow fails the version check, the `composer.json` file has a `version` key. Packagist takes versions from git tags, so remove it.
