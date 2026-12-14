@@ -214,12 +214,14 @@ jobs:
         run: dotnet format "${{ inputs.solution-path }}" --verify-no-changes --no-restore
 
       # Release configuration so what we test matches what we ship.
-      # dotnet pack builds the solution first and then produces the .nupkg
-      # and .snupkg files for every packable project, so no separate
-      # dotnet build step is needed. The test step below reuses these build
-      # outputs through --no-build.
-      - name: Build and pack (Release)
-        run: dotnet pack "${{ inputs.solution-path }}" --no-restore --configuration Release
+      # Build and pack are separate steps so that pack packages exactly what
+      # the build produced (--no-build). The test step below also reuses
+      # these outputs through --no-build.
+      - name: Build (Release)
+        run: dotnet build "${{ inputs.solution-path }}" --no-restore --configuration Release
+
+      - name: Pack (Release)
+        run: dotnet pack "${{ inputs.solution-path }}" --no-build --no-restore --configuration Release
 
       # The dotnet test arguments are assembled in a bash array so that the
       # optional pieces are added as discrete, correctly quoted arguments.
