@@ -84,13 +84,15 @@ jobs:
           MODE: ${{ inputs.mode }}
           DAYS: ${{ inputs.days }}
           DRY_RUN: ${{ inputs.dry-run }}
+          OWNER: ${{ github.repository_owner }}
+          PACKAGE_NAMES: ${{ inputs.package-names }}
         run: |
           echo "Mode:    $MODE"
           echo "Days:    $DAYS"
           echo "Dry run: $DRY_RUN"
-          echo "Owner:   ${{ github.repository_owner }}"
+          echo "Owner:   $OWNER"
           echo "Packages:"
-          echo "${{ inputs.package-names }}" | sed 's/^/  - /'
+          echo "$PACKAGE_NAMES" | sed 's/^/  - /'
 
       - name: Delete prerelease versions
         env:

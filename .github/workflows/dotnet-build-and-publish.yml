@@ -208,7 +208,9 @@ jobs:
             ${{ runner.os }}-nuget-
 
       - name: Restore dependencies
-        run: dotnet restore "${{ inputs.solution-path }}"
+        env:
+          SOLUTION_PATH: ${{ inputs.solution-path }}
+        run: dotnet restore "$SOLUTION_PATH"
 
       # Gate on consistent formatting before spending time on the full
       # build. --verify-no-changes makes the command read-only: it exits 2
@@ -216,7 +218,9 @@ jobs:
       # failing run leaves the working tree clean.
       - name: Verify formatting
         if: inputs.verify-format
-        run: dotnet format "${{ inputs.solution-path }}" --verify-no-changes --no-restore
+        env:
+          SOLUTION_PATH: ${{ inputs.solution-path }}
+        run: dotnet format "$SOLUTION_PATH" --verify-no-changes --no-restore
 
       # The build uses the Release configuration, so the code that is tested
       # is the code that is packed. Because every packable project sets
@@ -224,7 +228,9 @@ jobs:
       # .snupkg files, and there is no separate dotnet pack step. The test
       # step below reuses the build output through --no-build.
       - name: Build and pack (Release)
-        run: dotnet build "${{ inputs.solution-path }}" --no-restore --configuration Release
+        env:
+          SOLUTION_PATH: ${{ inputs.solution-path }}
+        run: dotnet build "$SOLUTION_PATH" --no-restore --configuration Release
 
       # The coverage collector contains a space, so it must be passed as a
       # single argument. An unquoted variable would word-split it into broken
@@ -233,6 +239,7 @@ jobs:
       # argument.
       - name: Run tests
         env:
+          SOLUTION_PATH: ${{ inputs.solution-path }}
           TEST_FILTER: ${{ inputs.test-filter }}
           UPLOAD_COVERAGE: ${{ inputs.upload-coverage }}
         run: |
@@ -247,7 +254,7 @@ jobs:
             # subfolder of its own TestResults directory.
             args+=(--collect:"XPlat Code Coverage")
           fi
-          dotnet test "${{ inputs.solution-path }}" "${args[@]}"
+          dotnet test "$SOLUTION_PATH" "${args[@]}"
 
       # Upload coverage to Codecov. The action discovers cobertura.xml
       # files automatically under TestResults/. fail_ci_if_error: false
