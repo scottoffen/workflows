@@ -39,5 +39,4 @@ jobs:
         src/**Tests/**
         src/Example.Benchmarks/**
       push-github: true
-      push-nuget: false
     secrets: inherit

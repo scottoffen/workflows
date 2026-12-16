@@ -1,0 +1,120 @@
+# Composite action: push the packages built by dotnet-build-and-publish.yml to
+# NuGet.org using trusted publishing, then create a git tag and a GitHub
+# Release.
+#
+# This is an action and not a reusable workflow on purpose. The nuget.org
+# policy matches the job_workflow_ref claim of the OIDC token, which names the
+# workflow file that the job runs. A reusable workflow in another repo puts its
+# own path in that claim, and nuget.org rejects it. The steps of a composite
+# action run inside the caller's job, so the claim names the caller's own
+# workflow file and the policy for the consuming repo matches.
+#
+# The calling job must:
+#   - run after a job that called dotnet-build-and-publish.yml with
+#     upload-packages: true,
+#   - grant id-token: write and contents: write.
+name: NuGet Push
+description: Push packages to NuGet.org with trusted publishing, then tag and release.
+
+inputs:
+  nuget-user:
+    description: 'nuget.org username of the account that created the trusted publishing policy (not the email address)'
+    required: true
+
+  artifacts-search-root:
+    description: 'Directory that nbgv runs in to read the version. Use the same value as the build workflow.'
+    required: false
+    default: 'src'
+
+  dotnet-version:
+    description: 'SDK version for actions/setup-dotnet'
+    required: false
+    default: '10.0.x'
+
+  github-token:
+    description: 'Token used to push the tag and create the release'
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    # Full history is required for Nerdbank.GitVersioning to compute the
+    # version height, as it is in the build workflow.
+    - name: Checkout (full history for NBGV)
+      uses: actions/checkout@v7
+      with:
+        fetch-depth: 0
+
+    - name: Setup .NET SDK
+      uses: actions/setup-dotnet@v6
+      with:
+        dotnet-version: ${{ inputs.dotnet-version }}
+
+    - name: Download packages
+      uses: actions/download-artifact@v7
+      with:
+        name: nuget-packages
+        path: artifacts
+
+    # Exchange the job's GitHub OIDC token for a short-lived NuGet API key.
+    - name: NuGet login (OIDC)
+      id: login
+      uses: NuGet/login@v1
+      with:
+        user: ${{ inputs.nuget-user }}
+
+    # --skip-duplicate makes manual re-runs idempotent. The files are expanded
+    # by bash and pushed one at a time, for the same reason as in the build
+    # workflow's GitHub Packages push.
+    - name: Push to NuGet.org
+      shell: bash
+      env:
+        NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+      run: |
+        shopt -s nullglob
+        for f in artifacts/*.nupkg artifacts/*.snupkg; do
+          dotnet nuget push "$f" --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --skip-duplicate
+        done
+
+    # The steps below run only when the push succeeded, because a step that
+    # fails stops the action. A tag and release for a version that was not
+    # pushed would be incorrect.
+    #
+    # dotnet tool update installs nbgv when it is missing and updates it
+    # otherwise. The tools directory is added to PATH for the later steps.
+    - name: Install nbgv
+      shell: bash
+      run: |
+        dotnet tool update --global nbgv
+        echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+
+    - name: Get NuGet package version
+      id: get-version
+      shell: bash
+      working-directory: ${{ inputs.artifacts-search-root }}
+      run: |
+        version=$(nbgv get-version -v NuGetPackageVersion)
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+        echo "Version to tag: $version"
+
+    - name: Create git tag
+      shell: bash
+      env:
+        VERSION: ${{ steps.get-version.outputs.version }}
+      run: |
+        git config user.name  "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git tag -a "v$VERSION" -m "Release v$VERSION"
+        git push origin "v$VERSION"
+
+    - name: Create GitHub Release
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        VERSION: ${{ steps.get-version.outputs.version }}
+      run: |
+        gh release create "v$VERSION" \
+          --title "v$VERSION" \
+          --generate-notes \
+          --target main

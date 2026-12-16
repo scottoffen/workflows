@@ -44,12 +44,10 @@ jobs:
   publish:
     uses: scottoffen/workflows/.github/workflows/dotnet-build-and-publish.yml@main
     permissions:
-      contents: write    # tag and create release
+      contents: read
       packages: write
-      id-token: write    # NuGet.org trusted publishing
     with:
       solution-path: src/Example.sln
-      nuget-user: your-nuget-username    # nuget.org profile name, not email
       dotnet-version: 10.0.x
       runs-on: ubuntu-latest
       check-paths: false
@@ -62,5 +60,26 @@ jobs:
       # the user's value is false, because GitHub's || returns the first
       # truthy operand, so false || true would clobber a deliberate false.)
       push-github: ${{ github.event.inputs.push-github != 'false' }}
-      push-nuget: ${{ github.event.inputs.push-nuget == 'true' }}
+      upload-packages: ${{ github.event.inputs.push-nuget == 'true' }}
     secrets: inherit
+
+  # The NuGet.org push runs in this workflow's own job and not in the reusable
+  # workflow. nuget.org trusted publishing matches the workflow file that the
+  # job runs, so the policy for this repo matches publish.yml only when the
+  # push happens here. Replace your-nuget-username with the nuget.org username
+  # of the account that created the policy (not the email address).
+  nuget:
+    needs: publish
+    if: github.event.inputs.push-nuget == 'true'
+    runs-on: ubuntu-latest
+    # The environment name must match the Environment value in the nuget.org
+    # policy. Limit the environment's deployment branches to main, so that a
+    # branch with an edited copy of this workflow cannot get a NuGet API key.
+    environment: nuget-org
+    permissions:
+      contents: write    # tag and create release
+      id-token: write    # NuGet.org trusted publishing
+    steps:
+      - uses: scottoffen/workflows/.github/actions/nuget-push@main
+        with:
+          nuget-user: your-nuget-username
