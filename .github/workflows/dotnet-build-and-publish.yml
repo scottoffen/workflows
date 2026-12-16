@@ -8,11 +8,12 @@
 #                   this to true so doc-only PRs skip cleanly. Manual or
 #                   push callers usually set it to false.
 #   - push-github:  push the built packages to GitHub Packages.
-#   - push-nuget:   push the built packages to NuGet.org using trusted
-#                   publishing (no stored API key). Requires nuget-user and
-#                   id-token: write from the caller. When true, a
-#                   successful push also creates a git tag and a GitHub
-#                   Release.
+#   - upload-packages: upload the built packages as the nuget-packages
+#                   artifact, so a later job in the caller can push them to
+#                   NuGet.org. This workflow never pushes to NuGet.org
+#                   itself. NuGet.org trusted publishing matches the
+#                   workflow that the job runs, so the push must run in the
+#                   caller's own job. See the nuget-push composite action.
 #   - runs-on:      runner label for the build job. Defaults to
 #                   ubuntu-latest; callers can pass windows-latest,
 #                   macos-latest, or a self-hosted label instead.
@@ -85,20 +86,14 @@ on:
         type: boolean
         default: false
 
-      push-nuget:
-        description: 'Push the built packages to NuGet.org (also creates tag and release on success)'
+      upload-packages:
+        description: 'Upload the built packages as the nuget-packages artifact, for a later job to push to NuGet.org'
         required: false
         type: boolean
         default: false
 
-      nuget-user:
-        description: 'nuget.org profile name (not the email address) that owns the trusted publishing policy. Required when push-nuget is true.'
-        required: false
-        type: string
-        default: ''
-
       environment:
-        description: 'Optional GitHub Environment name. When set, the build job targets this environment so environment-scoped secrets and protection rules apply. If the nuget.org trusted publishing policy names an environment, this must match it. Leave empty otherwise.'
+        description: 'Optional GitHub Environment name. When set, the build job targets this environment so environment-scoped secrets and protection rules apply. Leave empty for repository-scoped secrets (recommended for solo maintainers).'
         required: false
         type: string
         default: ''
@@ -172,9 +167,8 @@ jobs:
     environment: ${{ inputs.environment }}
 
     permissions:
-      contents: write    # for tagging and creating releases on NuGet publish
+      contents: read
       packages: write    # for pushing to GitHub Packages
-      id-token: write    # OIDC token for NuGet.org trusted publishing
 
     # All run steps below use bash-only syntax (arrays, find -exec, [ ]
     # tests). Windows runners default to pwsh, which would break them, so
@@ -267,22 +261,22 @@ jobs:
           fail_ci_if_error: false
 
       # Collect every .nupkg and .snupkg produced anywhere under the search
-      # root into a single artifacts directory for the push steps.
+      # root into a single artifacts directory for the push and upload steps.
       #
-      # When a push is requested, if no package was found, the step fails.
-      # The most likely cause is a packable project that does not set
+      # When a push or upload is requested, if no package was found, the step
+      # fails. The most likely cause is a packable project that does not set
       # GeneratePackageOnBuild to true.
       - name: Stage packages
         env:
           SEARCH_ROOT: ${{ inputs.artifacts-search-root }}
           PUSH_GITHUB: ${{ inputs.push-github }}
-          PUSH_NUGET: ${{ inputs.push-nuget }}
+          UPLOAD_PACKAGES: ${{ inputs.upload-packages }}
         run: |
           mkdir -p artifacts
           find "$SEARCH_ROOT" -type f \( -name '*.nupkg' -o -name '*.snupkg' \) \
             -path '*/bin/Release/*' -exec cp {} artifacts/ \;
           ls -la artifacts/
-          if [ "$PUSH_GITHUB" = "true" ] || [ "$PUSH_NUGET" = "true" ]; then
+          if [ "$PUSH_GITHUB" = "true" ] || [ "$UPLOAD_PACKAGES" = "true" ]; then
             if [ -z "$(ls -A artifacts/)" ]; then
               echo "::error::A push was requested, but no .nupkg or .snupkg files were found under '$SEARCH_ROOT'. Check that each package-producing project sets GeneratePackageOnBuild to true."
               exit 1
@@ -313,72 +307,13 @@ jobs:
             dotnet nuget push "$f" --source "$GITHUB_PACKAGES_URL" --api-key "$GH_PACKAGES_TOKEN" --skip-duplicate
           done
 
-      - name: Check NuGet user
-        if: inputs.push-nuget
-        env:
-          NUGET_USER: ${{ inputs.nuget-user }}
-        run: |
-          if [ -z "$NUGET_USER" ]; then
-            echo "::error::push-nuget is true but the nuget-user input was not provided."
-            echo "Set nuget-user to the nuget.org profile name that owns the trusted publishing policy."
-            exit 1
-          fi
-
-      # Exchange the job's GitHub OIDC token for a short-lived NuGet API key
-      # (trusted publishing). The key is valid for one hour, so this step sits
-      # right before the push instead of earlier in the job, where a long
-      # build or test run could let it expire.
-      - name: NuGet login (OIDC)
-        id: nuget-login
-        if: inputs.push-nuget
-        uses: NuGet/login@v1
+      # Hand the packages to the caller's NuGet.org job. The artifact is kept
+      # for one day because it only has to outlive the workflow run.
+      - name: Upload packages
+        if: inputs.upload-packages
+        uses: actions/upload-artifact@v7
         with:
-          user: ${{ inputs.nuget-user }}
-
-      # Push to NuGet.org. --skip-duplicate makes manual re-runs idempotent,
-      # as it does in the GitHub Packages push above. The files are expanded
-      # and pushed one at a time for the same reason as in that step.
-      - name: Push to NuGet.org
-        id: nuget-push
-        if: inputs.push-nuget
-        env:
-          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
-        run: |
-          shopt -s nullglob
-          for f in artifacts/*.nupkg artifacts/*.snupkg; do
-            dotnet nuget push "$f" --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --skip-duplicate
-          done
-
-      # These steps record that this commit is on NuGet.org, so they run only
-      # when NuGet accepted the package. A tag and release for a version that
-      # was not pushed would be incorrect. outcome == 'success' is stricter
-      # than != 'failure' (it also excludes 'skipped' and 'cancelled').
-      - name: Get NuGet package version
-        if: steps.nuget-push.outcome == 'success'
-        id: get-version
-        working-directory: ${{ inputs.artifacts-search-root }}
-        run: |
-          version=$(nbgv get-version -v NuGetPackageVersion)
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "Version to tag: $version"
-
-      - name: Create git tag
-        if: steps.nuget-push.outcome == 'success'
-        env:
-          VERSION: ${{ steps.get-version.outputs.version }}
-        run: |
-          git config user.name  "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -a "v$VERSION" -m "Release v$VERSION"
-          git push origin "v$VERSION"
-
-      - name: Create GitHub Release
-        if: steps.nuget-push.outcome == 'success'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ steps.get-version.outputs.version }}
-        run: |
-          gh release create "v$VERSION" \
-            --title "v$VERSION" \
-            --generate-notes \
-            --target main
+          name: nuget-packages
+          path: artifacts/
+          retention-days: 1
+          if-no-files-found: error
