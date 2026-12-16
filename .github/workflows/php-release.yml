@@ -75,7 +75,7 @@ permissions:
 
 jobs:
   check:
-    name: Check the version
+    name: Check the release
     runs-on: ${{ inputs.runs-on }}
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -141,7 +141,7 @@ jobs:
 
       # Packagist takes versions from Git tags. A "version" key in
       # composer.json would fight with the tag, so it is not allowed.
-      - name: Make sure composer.json has no version
+      - name: Check that composer.json has no version key
         shell: bash
         run: |
           if jq -e 'has("version")' composer.json >/dev/null; then

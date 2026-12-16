@@ -9,7 +9,7 @@
 #
 # Triggers on every PR (gating mechanism) and on workflow_dispatch (for
 # ad-hoc reruns).
-name: Lint workflows
+name: Lint Workflows
 
 on:
   pull_request:
@@ -33,7 +33,7 @@ jobs:
       contents: read
 
     steps:
-      - name: Checkout
+      - name: Check out the code
         uses: actions/checkout@v7
 
       # rhysd/actionlint does not publish a `uses:` action, so we run the

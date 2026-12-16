@@ -92,7 +92,7 @@ jobs:
           echo "Packages:"
           echo "${{ inputs.package-names }}" | sed 's/^/  - /'
 
-      - name: Cleanup
+      - name: Delete prerelease versions
         env:
           GH_TOKEN: ${{ secrets.PACKAGES_DELETE_TOKEN }}
           OWNER: ${{ github.repository_owner }}
