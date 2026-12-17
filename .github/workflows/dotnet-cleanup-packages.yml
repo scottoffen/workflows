@@ -92,7 +92,11 @@ jobs:
           echo "Dry run: $DRY_RUN"
           echo "Owner:   $OWNER"
           echo "Packages:"
-          echo "$PACKAGE_NAMES" | sed 's/^/  - /'
+          while IFS= read -r name; do
+            if [ -n "$name" ]; then
+              echo "  - $name"
+            fi
+          done <<< "$PACKAGE_NAMES"
 
       - name: Delete prerelease versions
         env:

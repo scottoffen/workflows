@@ -778,12 +778,13 @@ Marks and closes stale issues and pull requests on a schedule. The caller suppli
 | `days-before-pr-close` | number | `7` | Days after stale-marking before a PR is closed. |
 | `exempt-issue-labels` | string | `pinned,security,help wanted,good first issue` | Comma-separated labels that exempt an issue from staling. |
 | `exempt-pr-labels` | string | `pinned,security,work in progress` | Comma-separated labels that exempt a PR from staling. |
+| `debug-only` | boolean | `false` | Log what would be marked stale or closed without changing any issue or PR. Passed to the `debug-only` input of `actions/stale`. |
 
 The stale label applied to flagged items is fixed at `stale` for both issues and PRs, so there is one label to filter on. The stale and close messages are also fixed.
 
 #### Setup
 
-Copy `examples/stale.yml` to `.github/workflows/` in the consuming repo. The example runs daily at 06:00 UTC and can also be started manually. The schedule has no special meaning, so any hour works. Add a `with:` block only when the defaults do not fit.
+Copy `examples/stale.yml` to `.github/workflows/` in the consuming repo. The example runs daily at 06:00 UTC and can also be started manually. The schedule has no special meaning, so any hour works. A manual run has the **Log what would be marked stale or closed without changing any issue or PR** checkbox selected, so it changes nothing until the checkbox is cleared. A scheduled run makes changes. Add other inputs under `with:` only when the defaults do not fit.
 
 ---
 

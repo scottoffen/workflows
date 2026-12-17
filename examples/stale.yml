@@ -4,20 +4,32 @@
 # Runs daily at 06:00 UTC, when activity is low for most timezones. The
 # schedule has no special meaning; pick a different hour if it conflicts
 # with anything.
+#
+# A manual run defaults to debug-only, which logs what would be marked stale
+# or closed without changing any issue or PR. Clear the checkbox to make
+# changes. A scheduled run always makes changes.
 name: Stale
 
 on:
   schedule:
     - cron: '0 6 * * *'
   workflow_dispatch:
+    inputs:
+      debug-only:
+        description: 'Log what would be marked stale or closed without changing any issue or PR'
+        required: false
+        default: true
+        type: boolean
 
 jobs:
   stale:
     uses: scottoffen/workflows/.github/workflows/stale.yml@main
-    # All defaults are reasonable for a typical OSS project. Override only
-    # if this repo needs different timing or different exemption labels,
-    # e.g.:
-    #
-    # with:
-    #   days-before-issue-stale: 90
-    #   exempt-issue-labels: pinned,security,help wanted,roadmap
+    with:
+      # On a scheduled run, github.event.inputs is empty, so this is false.
+      debug-only: ${{ github.event.inputs.debug-only == 'true' }}
+      # All other defaults are reasonable for a typical OSS project. Override
+      # only if this repo needs different timing or different exemption
+      # labels, for example:
+      #
+      # days-before-issue-stale: 90
+      # exempt-issue-labels: pinned,security,help wanted,roadmap
