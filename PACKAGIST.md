@@ -47,7 +47,7 @@ An existing Packagist account that was created with an email address can be link
 
 ### Choose the Package Name
 
-The package name is the `name` value in `composer.json`, and it has two parts joined by a slash, such as `vendor/package`. The name cannot be changed after the package is submitted, so choose it carefully.
+The package name is the `name` value in `composer.json`, and it has two parts joined by a slash, such as `vendor/package`. The name cannot be changed after the package is submitted.
 
 - The name must be unique on Packagist.
 - The vendor name is protected once a package has been published under it. Only maintainers of an existing package in that vendor can publish more packages under it.

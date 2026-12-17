@@ -84,15 +84,21 @@ jobs:
           MODE: ${{ inputs.mode }}
           DAYS: ${{ inputs.days }}
           DRY_RUN: ${{ inputs.dry-run }}
+          OWNER: ${{ github.repository_owner }}
+          PACKAGE_NAMES: ${{ inputs.package-names }}
         run: |
           echo "Mode:    $MODE"
           echo "Days:    $DAYS"
           echo "Dry run: $DRY_RUN"
-          echo "Owner:   ${{ github.repository_owner }}"
+          echo "Owner:   $OWNER"
           echo "Packages:"
-          echo "${{ inputs.package-names }}" | sed 's/^/  - /'
+          while IFS= read -r name; do
+            if [ -n "$name" ]; then
+              echo "  - $name"
+            fi
+          done <<< "$PACKAGE_NAMES"
 
-      - name: Cleanup
+      - name: Delete prerelease versions
         env:
           GH_TOKEN: ${{ secrets.PACKAGES_DELETE_TOKEN }}
           OWNER: ${{ github.repository_owner }}

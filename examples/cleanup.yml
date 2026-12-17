@@ -1,9 +1,9 @@
 # Cleanup prereleases from GitHub Packages. Delegates to the shared
 # reusable workflow.
 #
-# Manual-only. Defaults to a dry run; the first run with any new mode or
-# day count should always be a dry run so I can verify the list of
-# versions about to be deleted before deletion actually happens.
+# Manual-only. Defaults to a dry run. Make the first run with any new mode
+# or day count a dry run, which lists the versions that would be deleted
+# before anything is deleted.
 name: Cleanup Prerelease Packages
 
 on:

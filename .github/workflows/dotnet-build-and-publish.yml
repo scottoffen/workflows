@@ -125,7 +125,7 @@ jobs:
     outputs:
       should-run: ${{ steps.decide.outputs.should-run }}
     steps:
-      - name: Checkout
+      - name: Check out the code
         if: inputs.check-paths
         uses: actions/checkout@v7
         with:
@@ -141,7 +141,7 @@ jobs:
 
       # Normalize the output: when check-paths is false, we always run.
       # When check-paths is true, we defer to should-run's decision.
-      - name: Decide
+      - name: Set should-run output
         id: decide
         env:
           CHECK_PATHS: ${{ inputs.check-paths }}
@@ -182,7 +182,7 @@ jobs:
     steps:
       # Full history is required for Nerdbank.GitVersioning to compute the
       # version height. Shallow clones produce wrong or unstable versions.
-      - name: Checkout (full history for NBGV)
+      - name: Check out the code (full history for NBGV)
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -208,7 +208,9 @@ jobs:
             ${{ runner.os }}-nuget-
 
       - name: Restore dependencies
-        run: dotnet restore "${{ inputs.solution-path }}"
+        env:
+          SOLUTION_PATH: ${{ inputs.solution-path }}
+        run: dotnet restore "$SOLUTION_PATH"
 
       # Gate on consistent formatting before spending time on the full
       # build. --verify-no-changes makes the command read-only: it exits 2
@@ -216,7 +218,9 @@ jobs:
       # failing run leaves the working tree clean.
       - name: Verify formatting
         if: inputs.verify-format
-        run: dotnet format "${{ inputs.solution-path }}" --verify-no-changes --no-restore
+        env:
+          SOLUTION_PATH: ${{ inputs.solution-path }}
+        run: dotnet format "$SOLUTION_PATH" --verify-no-changes --no-restore
 
       # The build uses the Release configuration, so the code that is tested
       # is the code that is packed. Because every packable project sets
@@ -224,15 +228,18 @@ jobs:
       # .snupkg files, and there is no separate dotnet pack step. The test
       # step below reuses the build output through --no-build.
       - name: Build and pack (Release)
-        run: dotnet build "${{ inputs.solution-path }}" --no-restore --configuration Release
+        env:
+          SOLUTION_PATH: ${{ inputs.solution-path }}
+        run: dotnet build "$SOLUTION_PATH" --no-restore --configuration Release
 
       # The coverage collector contains a space, so it must be passed as a
       # single argument. An unquoted variable would word-split it into broken
       # fragments, so the dotnet test arguments are assembled in a bash array,
       # which adds each optional piece as a discrete, correctly quoted
       # argument.
-      - name: Test
+      - name: Run tests
         env:
+          SOLUTION_PATH: ${{ inputs.solution-path }}
           TEST_FILTER: ${{ inputs.test-filter }}
           UPLOAD_COVERAGE: ${{ inputs.upload-coverage }}
         run: |
@@ -247,7 +254,7 @@ jobs:
             # subfolder of its own TestResults directory.
             args+=(--collect:"XPlat Code Coverage")
           fi
-          dotnet test "${{ inputs.solution-path }}" "${args[@]}"
+          dotnet test "$SOLUTION_PATH" "${args[@]}"
 
       # Upload coverage to Codecov. The action discovers cobertura.xml
       # files automatically under TestResults/. fail_ci_if_error: false
@@ -309,7 +316,7 @@ jobs:
 
       # Hand the packages to the caller's NuGet.org job. The artifact is kept
       # for one day because it only has to outlive the workflow run.
-      - name: Upload packages
+      - name: Upload packages artifact
         if: inputs.upload-packages
         uses: actions/upload-artifact@v7
         with:

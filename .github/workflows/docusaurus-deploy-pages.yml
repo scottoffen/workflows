@@ -68,7 +68,7 @@ jobs:
     name: Build Docusaurus site
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: Check out the code
         uses: actions/checkout@v7
 
       - name: Setup Node.js
@@ -84,7 +84,7 @@ jobs:
         working-directory: ${{ inputs.docs-path }}
         run: ${{ inputs.build-command }}
 
-      # upload-pages-artifact takes a path and tars it up under the magic
+      # upload-pages-artifact takes a path and tars it up under the fixed
       # name 'github-pages' that deploy-pages expects. The path is the
       # build output directory relative to the repo root.
       - name: Upload Pages artifact

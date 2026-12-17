@@ -113,7 +113,7 @@ on:
 
 jobs:
   check:
-    name: Check
+    name: Check the release
     runs-on: ${{ inputs.runs-on }}
 
     # Values required by later jobs: the version to release and its tag,
@@ -273,7 +273,7 @@ jobs:
           $lowest = ($versions | ForEach-Object { [version]"$_" } | Sort-Object | Select-Object -First 1).ToString()
           Add-Content -Path $env:GITHUB_OUTPUT -Value "value=$lowest"
 
-      - name: Checkout
+      - name: Check out the code
         uses: actions/checkout@v7
 
       # The script validates every package folder. It checks for duplicate
@@ -313,7 +313,7 @@ jobs:
       contents: read
 
     steps:
-      - name: Checkout
+      - name: Check out the code
         uses: actions/checkout@v7
 
       # The script runs composer install in every package folder that has a
@@ -364,9 +364,9 @@ jobs:
           Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $lines
 
       # An artifact that is downloaded from the run page is a zip of its
-      # files, so the package zips are inside an outer zip. The outer zip is
-      # skipped only for an artifact that contains a single file, and the
-      # number of packages is not fixed.
+      # files, so the package zips are inside an outer zip. upload-artifact
+      # skips the outer zip only when it uploads a single file with
+      # archive: false, and this step uploads every zip in dist.
       - name: Upload the zips
         uses: actions/upload-artifact@v7
         with:
@@ -378,7 +378,7 @@ jobs:
   # Creates the draft release. Publishing the draft creates the tag, and the
   # release notes can be edited until then.
   release:
-    name: Draft release
+    name: Create the draft release
     needs: [check, package]
     if: ${{ !inputs.dry-run }}
     runs-on: ${{ inputs.runs-on }}
